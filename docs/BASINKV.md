@@ -9,8 +9,8 @@ step and prefetches the highest-scoring blocks asynchronously over PCIe before t
 
 Supported in v1:
 - **Architectures**: `qwen35moe`, `clover_moe`, `qwen4exp`, and `inkling2` (`Qwen3.6-35B-A3B`, `Qwen4-35B-A3B`, `Groot 19B-A3B`, `Ornith 1.5`, `Tiel Coder`, `Clover`, `Inkling 2 Mini`) on `strata-poly`.
-- **Backends**: CUDA (validated on NVIDIA RTX 4070 Laptop 8 GB on Windows and NVIDIA RTX 4090 D 24 GB on Linux) and HIP (shared `hip_compat` code; compiled and linked cleanly under ROCm `10.2.0a20260930` and community-verified on physical AMD Radeon RX 9070 XT 16 GB `gfx1201` with `UD-IQ4_XS` `8/8` exact NIAH `8K–505K` at flat `13.69–14.28 GB` VRAM — see [community RX 9070 XT report](bench-results/2026-12-04-community-rx-9070-xt-qwen4-35b-a3b-ud-iq4-xs/README.md)). Not supported on Metal unified memory (stubbed in `engine/metal/src/poly/unported.cpp`, compiled and passed 8/8 Metal `ctest` parity checks on Apple M5 Ultra).
-- **Limits**: single sequence (`--batch 0`), not combined with `--kv-resident` or `--kv` (BasinKV manages its own FP16 hot slab and quantized host tier).
+- **Backends**: CUDA (validated on NVIDIA RTX 4070 Laptop 8 GB on Windows and NVIDIA RTX 4090 D 24 GB on Linux), HIP (shared `hip_compat` code; compiled and linked cleanly under ROCm `10.2.0a20260930` and community-verified on physical AMD Radeon RX 9070 XT 16 GB `gfx1201` with `UD-IQ4_XS` `8/8` exact NIAH `8K–505K` at flat `13.69–14.28 GB` VRAM — see [community RX 9070 XT report](bench-results/2026-12-04-community-rx-9070-xt-qwen4-35b-a3b-ud-iq4-xs/README.md)), and Metal (`engine/metal/src/poly/basinkv.{cpp,metal}`, opt-in via `strata-poly --basinkv`).
+- **Limits**: not combined with `--kv-resident` or `--kv` (BasinKV manages its own FP16 hot slab and quantized host tier). Multi-sequence batching (`--batch N`, `N > 0`) allocates an independent `BasinKvPool` per sequence slot (`N + 1` pools total, so pinned host RAM scales linearly with `N + 1`).
 - **Speculative decoding**: compatible with embedded MTP (`qwen35moe` and `qwen4exp` `blk.40`) and external DFlash2 (`qwen4exp` `--draft-model`). On `inkling2`, `--draft-model` is not yet combined with `--basinkv`.
 
 ## When to use BasinKV vs `--kv-resident`
@@ -68,6 +68,7 @@ Via run config (`strata-*.json` read by `terminal/serve/server.py`):
 | `--basinkv-cap N` | `8` | Maximum cold blocks admitted from RAM per KV head per decode step (`1..64`). |
 | `--basinkv-index quest\|sphere` | `quest` | GPU block summary index: `quest` (outward-rounded INT8 min/max bounds, `2*D + 8` B/block) or `sphere` (WHT-rotated INT4 centroid + `(r_rope, r_nope)` radii, `D/2 + 8` B/block). |
 | `--basinkv-kv-quant int8\|wht_int4` | `int8` | Pinned host RAM KV storage: `int8` (per-token symmetric INT8) or `wht_int4` (randomized Walsh-Hadamard + symmetric INT4, ~2x smaller host RAM). |
+| `--basinkv-qsa` | off | Qwen4 (`qwen4exp`) only: select BasinKV blocks with the model's trained QSA indexer (trunk layers) instead of Quest/Sphere. Keeps trunk indexer weights and pooled keys resident; runs eager decode (no CUDA Graph). |
 | `--basinkv-alpha F` | `-1` (auto) | Quest Shrunk-Box radius weight in `[0, 1]`. Auto picks `0.25` for `head_dim >= 256` (partial-RoPE hybrids) and `1.0` below. |
 | `--basinkv-beta F` | `0.10` | SphereIndex subspace radius weight (`>= 0`). |
 
